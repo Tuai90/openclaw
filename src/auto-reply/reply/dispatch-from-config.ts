@@ -629,16 +629,23 @@ export async function dispatchReplyFromConfig(params: {
 
     const sendPolicy = resolveSendPolicy({
       cfg,
-      entry: acpDispatchSession.entry,
-      sessionKey: acpDispatchSession.sessionKey,
+      entry: sessionStoreEntry.entry,
+      sessionKey: routeSessionKey,
       channel:
-        acpDispatchSession.entry?.channel ??
+        sessionStoreEntry.entry?.channel ??
         ctx.OriginatingChannel ??
         ctx.Surface ??
         ctx.Provider ??
         undefined,
-      chatType: acpDispatchSession.entry?.chatType,
+      chatType: sessionStoreEntry.entry?.chatType,
     });
+    if (sendPolicy === "deny" && !bypassAcpForCommand) {
+      logVerbose(`Send blocked by policy for session ${routeSessionKey ?? "unknown"}`);
+      const counts = dispatcher.getQueuedCounts();
+      recordProcessed("completed", { reason: "send_policy_deny" });
+      markIdle("message_completed");
+      return { queuedFinal: false, counts };
+    }
 
     const shouldSendToolSummaries = ctx.ChatType !== "group" || ctx.IsForum === true;
     const shouldSendToolStartStatuses = ctx.ChatType !== "group" || ctx.IsForum === true;
