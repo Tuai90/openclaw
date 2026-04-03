@@ -142,17 +142,17 @@ const resolveAcpDispatchSessionKey = (
   if (!binding) {
     return ctx.SessionKey?.trim();
   }
-  const boundSessionKey = getSessionBindingService()
-    .resolveByConversation({
-      channel: binding.channel,
-      accountId: binding.accountId,
-      conversationId: binding.conversationId,
-      ...(binding.parentConversationId
-        ? { parentConversationId: binding.parentConversationId }
-        : {}),
-    })
-    ?.targetSessionKey?.trim();
+  const boundRecord = resolveConversationBindingRecord({
+    channel: binding.channel,
+    accountId: binding.accountId,
+    conversationId: binding.conversationId,
+    ...(binding.parentConversationId
+      ? { parentConversationId: binding.parentConversationId }
+      : {}),
+  });
+  const boundSessionKey = boundRecord?.targetSessionKey?.trim();
   if (boundSessionKey) {
+    touchConversationBindingRecord(boundRecord.bindingId);
     return boundSessionKey;
   }
   return ctx.SessionKey?.trim();
