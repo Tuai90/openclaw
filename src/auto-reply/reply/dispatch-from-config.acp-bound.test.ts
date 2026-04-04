@@ -101,10 +101,6 @@ vi.mock("./dispatch-from-config.runtime.js", () => ({
   triggerInternalHook: dispatchRuntimeMocks.triggerInternalHook,
 }));
 
-vi.mock("../../infra/diagnostic-events.js", () => ({
-  isDiagnosticsEnabled: () => false,
-}));
-
 vi.mock("../../logging/diagnostic.js", () => ({
   logMessageQueued: vi.fn(),
   logMessageProcessed: vi.fn(),
@@ -191,36 +187,14 @@ vi.mock("../../media-understanding/runner.js", () => ({
   })),
 }));
 
-vi.mock("../../channels/plugins/index.js", () => ({
-  getChannelPlugin: vi.fn(() => undefined),
-  normalizeChannelId: vi.fn((value: string | undefined) => value),
-}));
-
 vi.mock("../../infra/outbound/message-action-runner.js", () => ({
   runMessageAction: vi.fn(async () => undefined),
-}));
-
-vi.mock("../../infra/agent-events.js", () => ({
-  emitAgentEvent: vi.fn(),
-}));
-
-vi.mock("../../globals.js", () => ({
-  logVerbose: vi.fn(),
 }));
 
 vi.mock("../../tts/tts.js", () => ({
   maybeApplyTtsToPayload: (params: unknown) => ttsMocks.maybeApplyTtsToPayload(params),
   normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
   resolveTtsConfig: (cfg: OpenClawConfig) => ttsMocks.resolveTtsConfig(cfg),
-}));
-
-vi.mock("../../tts/tts.runtime.js", () => ({
-  maybeApplyTtsToPayload: (params: unknown) => ttsMocks.maybeApplyTtsToPayload(params),
-}));
-
-vi.mock("../../tts/tts-config.js", () => ({
-  normalizeTtsAutoMode: (value: unknown) => ttsMocks.normalizeTtsAutoMode(value),
-  resolveConfiguredTtsMode: (cfg: OpenClawConfig) => ttsMocks.resolveTtsConfig(cfg).mode,
 }));
 
 const emptyConfig = {} as OpenClawConfig;
