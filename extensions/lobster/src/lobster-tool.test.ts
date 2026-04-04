@@ -29,7 +29,7 @@ vi.mock("node:child_process", async () => {
 let createLobsterTool: typeof import("./lobster-tool.js").createLobsterTool;
 
 function fakeApi(overrides: Partial<OpenClawPluginApi> = {}): OpenClawPluginApi {
-  return {
+  const api: OpenClawPluginApi = {
     id: "lobster",
     name: "lobster",
     source: "test",
@@ -51,6 +51,7 @@ function fakeApi(overrides: Partial<OpenClawPluginApi> = {}): OpenClawPluginApi 
     registerRealtimeVoiceProvider() {},
     registerMediaUnderstandingProvider() {},
     registerImageGenerationProvider() {},
+    registerVideoGenerationProvider() {},
     registerWebFetchProvider() {},
     registerWebSearchProvider() {},
     registerInteractiveHandler() {},
@@ -65,8 +66,8 @@ function fakeApi(overrides: Partial<OpenClawPluginApi> = {}): OpenClawPluginApi 
     registerMemoryEmbeddingProvider() {},
     on() {},
     resolvePath: (p) => p,
-    ...overrides,
   };
+  return { ...api, ...overrides };
 }
 
 function fakeCtx(overrides: Partial<OpenClawPluginToolContext> = {}): OpenClawPluginToolContext {
