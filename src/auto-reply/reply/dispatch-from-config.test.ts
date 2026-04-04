@@ -811,6 +811,44 @@ describe("dispatchReplyFromConfig", () => {
     );
     expect(runtime.runTurn).toHaveBeenCalledTimes(1);
   });
+
+  it("falls back to the normal reply path when no bound ACP session is resolved", async () => {
+    setNoAbort();
+    const runtime = createAcpRuntime([{ type: "done" }]);
+    const inboundSessionKey = "agent:main:webchat:channel:CHAN1";
+    sessionBindingMocks.resolveByConversation.mockReturnValue(null);
+    acpMocks.requireAcpRuntimeBackend.mockReturnValue({
+      id: "acpx",
+      runtime,
+    });
+
+    const cfg = {
+      acp: {
+        enabled: true,
+        dispatch: { enabled: true },
+      },
+    } as OpenClawConfig;
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      Provider: "webchat",
+      Surface: "webchat",
+      SessionKey: inboundSessionKey,
+      AccountId: "default",
+      BodyForAgent: "hello without binding",
+      OriginatingChannel: "mattermost",
+      OriginatingTo: "channel:CHAN1",
+      To: "channel:CHAN1",
+      ExplicitDeliverRoute: true,
+    });
+    const replyResolver = vi.fn(async () => ({ text: "fallback" }) as ReplyPayload);
+
+    await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
+
+    expect(replyResolver).toHaveBeenCalledTimes(1);
+    expect(runtime.ensureSession).not.toHaveBeenCalled();
+    expect(runtime.runTurn).not.toHaveBeenCalled();
+  });
+
   it("does not resurrect a cleared route thread from origin metadata", async () => {
     setNoAbort();
     mocks.routeReply.mockClear();
