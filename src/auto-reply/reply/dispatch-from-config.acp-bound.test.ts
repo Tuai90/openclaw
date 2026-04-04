@@ -9,7 +9,7 @@ import { buildTestCtx } from "./test-ctx.js";
 type AbortResult = { handled: boolean; aborted: boolean; stoppedSubagents?: number };
 
 const routeReplyMocks = vi.hoisted(() => ({
-  routeReply: vi.fn(async () => ({ ok: true, messageId: "mock" })),
+  routeReply: vi.fn(async () => ({ ok: false, error: "routeReply mocked in ACP tests" })),
 }));
 
 const abortMocks = vi.hoisted(() => ({
@@ -256,7 +256,10 @@ describe("dispatchReplyFromConfig ACP bound-session dispatch", () => {
     setNoAbort();
     resetInboundDedupe();
     routeReplyMocks.routeReply.mockReset();
-    routeReplyMocks.routeReply.mockResolvedValue({ ok: true, messageId: "mock" });
+    routeReplyMocks.routeReply.mockResolvedValue({
+      ok: false,
+      error: "routeReply mocked in ACP tests",
+    });
     bindingRecordMocks.resolve.mockReset();
     bindingRecordMocks.resolve.mockReturnValue(null);
     bindingRecordMocks.touch.mockReset();
@@ -341,6 +344,7 @@ describe("dispatchReplyFromConfig ACP bound-session dispatch", () => {
 
     expect(bindingRecordMocks.touch).toHaveBeenCalledWith("binding-acp-dispatch-1");
     expect(replyResolver).not.toHaveBeenCalled();
+    expect(routeReplyMocks.routeReply).not.toHaveBeenCalled();
     expect(acpManagerMocks.manager.runTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: boundAcpSessionKey,
