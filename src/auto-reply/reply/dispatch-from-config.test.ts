@@ -812,7 +812,7 @@ describe("dispatchReplyFromConfig", () => {
     expect(runtime.runTurn).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to the normal reply path when no bound ACP session is resolved", async () => {
+  it("uses the normal reply path when no bound ACP session is resolved", async () => {
     setNoAbort();
     const runtime = createAcpRuntime([{ type: "done" }]);
     const inboundSessionKey = "agent:main:webchat:channel:CHAN1";
