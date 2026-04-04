@@ -12,6 +12,8 @@ import { writeSkill } from "./skills.e2e-test-helpers.js";
 import {
   applySkillEnvOverrides,
   applySkillEnvOverridesFromSnapshot,
+  applySkillEnvOverridesFromSnapshotWithResult,
+  applySkillEnvOverridesWithResult,
   buildWorkspaceSkillCommandSpecs,
   buildWorkspaceSkillsPrompt,
   buildWorkspaceSkillSnapshot,
@@ -408,6 +410,54 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("reports only env keys injected by the current override call", async () => {
+    const workspaceDir = await makeWorkspace();
+    await writeEnvSkill(workspaceDir);
+
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+
+    withClearedEnv(["ENV_KEY"], () => {
+      process.env.ENV_KEY = "externally-managed";
+      const result = applySkillEnvOverridesWithResult({
+        skills: entries,
+        config: { skills: { entries: { "env-skill": { apiKey: "injected" } } } }, // pragma: allowlist secret
+      });
+
+      try {
+        expect(process.env.ENV_KEY).toBe("externally-managed");
+        expect(result.injectedKeys.size).toBe(0);
+      } finally {
+        result.restore();
+        expect(process.env.ENV_KEY).toBe("externally-managed");
+      }
+    });
+  });
+
+  it("reports snapshot-injected env keys for the current override call", async () => {
+    const workspaceDir = await makeWorkspace();
+    await writeEnvSkill(workspaceDir);
+
+    const snapshot = buildWorkspaceSkillSnapshot(workspaceDir, {
+      ...resolveTestSkillDirs(workspaceDir),
+      config: { skills: { entries: { "env-skill": { apiKey: "snap-key" } } } }, // pragma: allowlist secret
+    });
+
+    withClearedEnv(["ENV_KEY"], () => {
+      const result = applySkillEnvOverridesFromSnapshotWithResult({
+        snapshot,
+        config: { skills: { entries: { "env-skill": { apiKey: "snap-key" } } } }, // pragma: allowlist secret
+      });
+
+      try {
+        expect(process.env.ENV_KEY).toBe("snap-key");
+        expect(result.injectedKeys).toEqual(new Set(["ENV_KEY"]));
+      } finally {
+        result.restore();
+        expect(process.env.ENV_KEY).toBeUndefined();
+      }
+    });
+  });
+
   it("prefers the active runtime snapshot over raw SecretRef skill config", async () => {
     const workspaceDir = await makeWorkspace();
     await writeEnvSkill(workspaceDir);
@@ -614,6 +664,44 @@ describe("applySkillEnvOverrides", () => {
       } finally {
         restore();
         expect(process.env.OPENAI_API_KEY).toBeUndefined();
+      }
+    });
+  });
+
+  it("blocks gateway token skill env overrides even when declared", async () => {
+    const workspaceDir = await makeWorkspace();
+    const skillDir = path.join(workspaceDir, "skills", "gateway-token-skill");
+    await writeSkill({
+      dir: skillDir,
+      name: "gateway-token-skill",
+      description: "Needs env",
+      metadata:
+        '{"openclaw":{"requires":{"env":["OPENCLAW_GATEWAY_TOKEN"]},"primaryEnv":"OPENCLAW_GATEWAY_TOKEN"}}',
+    });
+
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+
+    withClearedEnv(["OPENCLAW_GATEWAY_TOKEN"], () => {
+      const restore = applySkillEnvOverrides({
+        skills: entries,
+        config: {
+          skills: {
+            entries: {
+              "gateway-token-skill": {
+                env: {
+                  OPENCLAW_GATEWAY_TOKEN: "gw-token",
+                },
+              },
+            },
+          },
+        },
+      });
+
+      try {
+        expect(process.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
+      } finally {
+        restore();
+        expect(process.env.OPENCLAW_GATEWAY_TOKEN).toBeUndefined();
       }
     });
   });
