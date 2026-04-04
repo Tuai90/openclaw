@@ -151,7 +151,7 @@ const resolveAcpDispatchSessionKey = (
       : {}),
   });
   const boundSessionKey = boundRecord?.targetSessionKey?.trim();
-  if (boundSessionKey) {
+  if (boundRecord && boundSessionKey) {
     touchConversationBindingRecord(boundRecord.bindingId);
     return boundSessionKey;
   }
