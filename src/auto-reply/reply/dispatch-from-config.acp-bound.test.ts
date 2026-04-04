@@ -1,4 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AcpManagerObservabilitySnapshot,
+  AcpRunTurnInput,
+  AcpSessionResolution,
+} from "../../acp/control-plane/manager.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionBindingRecord } from "../../infra/outbound/session-binding-service.js";
 import type { MsgContext } from "../templating.js";
@@ -40,9 +45,11 @@ const sessionBindingServiceMocks = vi.hoisted(() => ({
 
 const acpManagerMocks = vi.hoisted(() => ({
   manager: {
-    resolveSession: vi.fn(() => ({ kind: "none" as const, sessionKey: undefined })),
-    runTurn: vi.fn(async () => undefined),
-    getObservabilitySnapshot: vi.fn(() => ({
+    resolveSession: vi.fn<
+      (params: { cfg: OpenClawConfig; sessionKey: string }) => AcpSessionResolution
+    >((params) => ({ kind: "none", sessionKey: params.sessionKey })),
+    runTurn: vi.fn<(params: AcpRunTurnInput) => Promise<void>>(async () => undefined),
+    getObservabilitySnapshot: vi.fn<() => AcpManagerObservabilitySnapshot>(() => ({
       runtimeCache: { activeSessions: 0, idleTtlMs: 0, evictedTotal: 0 },
       turns: {
         active: 0,
@@ -69,11 +76,12 @@ const hookRunnerMocks = vi.hoisted(() => ({
 }));
 
 const ttsMocks = vi.hoisted(() => ({
-  maybeApplyTtsToPayload: vi.fn(async (params: { payload: ReplyPayload }) => params.payload),
-  normalizeTtsAutoMode: vi.fn((value: unknown) =>
-    typeof value === "string" ? value : undefined,
-  ),
-  resolveTtsConfig: vi.fn(() => ({ mode: "final" })),
+  maybeApplyTtsToPayload: vi.fn(async (paramsUnknown: unknown) => {
+    const params = paramsUnknown as { payload: ReplyPayload };
+    return params.payload;
+  }),
+  normalizeTtsAutoMode: vi.fn((value: unknown) => (typeof value === "string" ? value : undefined)),
+  resolveTtsConfig: vi.fn((_cfg: OpenClawConfig) => ({ mode: "final" })),
 }));
 
 vi.mock("./route-reply.runtime.js", () => ({
@@ -197,7 +205,6 @@ vi.mock("../../tts/tts.js", () => ({
   resolveTtsConfig: (cfg: OpenClawConfig) => ttsMocks.resolveTtsConfig(cfg),
 }));
 
-const emptyConfig = {} as OpenClawConfig;
 let dispatchReplyFromConfig: typeof import("./dispatch-from-config.js").dispatchReplyFromConfig;
 let resetInboundDedupe: typeof import("./inbound-dedupe.js").resetInboundDedupe;
 
@@ -243,10 +250,10 @@ describe("dispatchReplyFromConfig ACP bound-session dispatch", () => {
     sessionBindingServiceMocks.resolveByConversation.mockReturnValue(null);
     sessionBindingServiceMocks.touch.mockReset();
     acpManagerMocks.manager.resolveSession.mockReset();
-    acpManagerMocks.manager.resolveSession.mockReturnValue({
+    acpManagerMocks.manager.resolveSession.mockImplementation((params) => ({
       kind: "none",
-      sessionKey: undefined,
-    });
+      sessionKey: params.sessionKey,
+    }));
     acpManagerMocks.manager.runTurn.mockReset();
     acpManagerMocks.manager.runTurn.mockResolvedValue(undefined);
     acpManagerMocks.manager.getObservabilitySnapshot.mockClear();
@@ -349,11 +356,8 @@ describe("dispatchReplyFromConfig ACP bound-session dispatch", () => {
       ExplicitDeliverRoute: true,
     });
     const replyResolver = vi.fn(
-      async (
-        _ctx: MsgContext,
-        _opts?: GetReplyOptions,
-        _cfg?: OpenClawConfig,
-      ) => ({ text: "fallback" }) satisfies ReplyPayload,
+      async (_ctx: MsgContext, _opts?: GetReplyOptions, _cfg?: OpenClawConfig) =>
+        ({ text: "fallback" }) satisfies ReplyPayload,
     );
 
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
@@ -361,5 +365,4 @@ describe("dispatchReplyFromConfig ACP bound-session dispatch", () => {
     expect(replyResolver).toHaveBeenCalledTimes(1);
     expect(acpManagerMocks.manager.runTurn).not.toHaveBeenCalled();
   });
-
 });
