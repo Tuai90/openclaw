@@ -588,6 +588,8 @@ export async function runHeartbeatOnce(opts: {
   heartbeat?: HeartbeatConfig;
   reason?: string;
   deps?: HeartbeatDeps;
+  /** Abort signal forwarded from cron job timeout to cancel pre-hook processes. */
+  abortSignal?: AbortSignal;
 }): Promise<HeartbeatRunResult> {
   const cfg = opts.cfg ?? loadConfig();
   const explicitAgentId = typeof opts.agentId === "string" ? opts.agentId.trim() : "";
@@ -618,6 +620,8 @@ export async function runHeartbeatOnce(opts: {
   }
 
   // Preflight centralizes trigger classification, event inspection, and HEARTBEAT.md gating.
+  // Run this BEFORE the pre-hook so that we don't execute the shell command for runs
+  // that preflight would skip anyway (e.g. empty-heartbeat-file, quiet-hours, etc.).
   const preflight = await resolveHeartbeatPreflight({
     cfg,
     agentId,
@@ -632,6 +636,38 @@ export async function runHeartbeatOnce(opts: {
       durationMs: Date.now() - startedAt,
     });
     return { status: "skipped", reason: preflight.skipReason };
+  }
+
+  // Pre-hook gate: run optional shell command before the heartbeat.
+  // Placed after preflight so the hook only runs for heartbeats that will actually execute.
+  // Fall back to the resolved agent default preHook when the override omits it
+  // (e.g. cron wake-now passes partial heartbeat: { target: "last" }).
+  const resolvedHb = resolveHeartbeatConfig(cfg, agentId);
+  const preHookConfig = heartbeat?.preHook ?? resolvedHb?.preHook;
+  if (preHookConfig?.command) {
+    const { runPreHook } = await import("../cron/pre-hook.js");
+    const hookResult = await runPreHook(preHookConfig, opts.abortSignal);
+    if (hookResult.outcome === "skip") {
+      log.info("heartbeat: pre-hook returned skip", { stdout: hookResult.stdout, stderr: hookResult.stderr });
+      emitHeartbeatEvent({
+        status: "skipped",
+        reason: "pre-hook-skip",
+        durationMs: Date.now() - startedAt,
+      });
+      return { status: "skipped", reason: "pre-hook-skip" };
+    }
+    if (hookResult.outcome === "error") {
+      log.warn(
+        `heartbeat: pre-hook failed: ${hookResult.message}`,
+        { exitCode: hookResult.exitCode, stdout: hookResult.stdout, stderr: hookResult.stderr },
+      );
+      emitHeartbeatEvent({
+        status: "failed",
+        reason: `pre-hook: ${hookResult.message}`,
+        durationMs: Date.now() - startedAt,
+      });
+      return { status: "failed", reason: `pre-hook: ${hookResult.message}` };
+    }
   }
   const { entry, sessionKey, storePath } = preflight.session;
   const previousUpdatedAt = entry?.updatedAt;
