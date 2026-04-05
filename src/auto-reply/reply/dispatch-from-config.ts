@@ -65,6 +65,7 @@ let getReplyFromConfigRuntimePromise: Promise<
   typeof import("./get-reply-from-config.runtime.js")
 > | null = null;
 let abortRuntimePromise: Promise<typeof import("./abort.runtime.js")> | null = null;
+let dispatchAcpRuntimePromise: Promise<typeof import("./dispatch-acp.runtime.js")> | null = null;
 let ttsRuntimePromise: Promise<typeof import("../../tts/tts.runtime.js")> | null = null;
 
 function loadRouteReplyRuntime() {
@@ -80,6 +81,11 @@ function loadGetReplyFromConfigRuntime() {
 function loadAbortRuntime() {
   abortRuntimePromise ??= import("./abort.runtime.js");
   return abortRuntimePromise;
+}
+
+function loadDispatchAcpRuntime() {
+  dispatchAcpRuntimePromise ??= import("./dispatch-acp.runtime.js");
+  return dispatchAcpRuntimePromise;
 }
 
 function loadTtsRuntime() {
@@ -625,6 +631,12 @@ export async function dispatchReplyFromConfig(params: {
       markIdle("message_completed");
       return { queuedFinal, counts };
     }
+
+    const dispatchAcpRuntime = await loadDispatchAcpRuntime();
+    const bypassAcpForCommand = await dispatchAcpRuntime.shouldBypassAcpDispatchForCommand(
+      ctx,
+      cfg,
+    );
 
     const sendPolicy = resolveSendPolicy({
       cfg,
