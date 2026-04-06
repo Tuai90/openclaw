@@ -3,7 +3,7 @@ import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { queueEmbeddedPiMessage } from "../../agents/pi-embedded.js";
-import { hasNonzeroUsage } from "../../agents/usage.js";
+import { hasNonzeroUsage, type NormalizedUsage } from "../../agents/usage.js";
 import {
   resolveAgentIdFromSessionKey,
   resolveSessionFilePath,
@@ -18,6 +18,7 @@ import { emitAgentEvent } from "../../infra/agent-events.js";
 import { emitDiagnosticEvent, isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
 import { generateSecureUuid } from "../../infra/secure-random.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { TurnSummaryBuilder } from "../../infra/turn-summary.js";
 import { CommandLaneClearedError, GatewayDrainingError } from "../../process/command-queue.js";
 import { defaultRuntime } from "../../runtime.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
@@ -288,6 +289,44 @@ export async function runReplyAgent(params: {
     throw error;
   }
   let runFollowupTurn = queuedRunFollowupTurn;
+  let turnId: string | undefined;
+  let turnBuilder: TurnSummaryBuilder | undefined;
+  let didEmitTurnCompleted = false;
+  const emitTurnCompleted = (params?: {
+    provider?: string;
+    model?: string;
+    usage?: NormalizedUsage;
+    outcome?: "success" | "error" | "aborted" | "compaction";
+    error?: string;
+  }) => {
+    if (!isDiagnosticsEnabled(cfg) || didEmitTurnCompleted || !turnId || !turnBuilder) {
+      return;
+    }
+    if (params?.usage) {
+      turnBuilder.setUsage(params.usage);
+    }
+    if (params?.outcome || params?.error) {
+      turnBuilder.setOutcome(params.outcome ?? "error", params.error);
+    }
+    const summary = turnBuilder.freeze();
+    didEmitTurnCompleted = true;
+    emitDiagnosticEvent({
+      type: "turn.completed",
+      turnId,
+      runId: opts?.runId ?? "unknown",
+      sessionKey,
+      sessionId: followupRun.run.sessionId,
+      provider: params?.provider ?? followupRun.run.provider,
+      model: params?.model ?? followupRun.run.model,
+      durationMs: summary.durationMs ?? 0,
+      iterations: summary.iterations,
+      toolCallCount: summary.toolCalls.length,
+      toolErrors: summary.toolCalls.filter((t) => !t.success).length,
+      outcome: summary.outcome,
+      usage: summary.usage,
+      error: summary.error,
+    });
+  };
 
   try {
     await typingSignals.signalRunStart();
@@ -441,6 +480,28 @@ export async function runReplyAgent(params: {
 
     replyOperation.setPhase("running");
     const runStartedAt = Date.now();
+    turnId = crypto.randomUUID();
+    turnBuilder = new TurnSummaryBuilder({
+      turnId,
+      runId: opts?.runId ?? "unknown",
+      sessionKey,
+      sessionId: followupRun.run.sessionId,
+      provider: followupRun.run.provider,
+      model: followupRun.run.model,
+    });
+
+    if (isDiagnosticsEnabled(cfg)) {
+      emitDiagnosticEvent({
+        type: "turn.started",
+        turnId,
+        runId: opts?.runId ?? "unknown",
+        sessionKey,
+        sessionId: followupRun.run.sessionId,
+        provider: followupRun.run.provider,
+        model: followupRun.run.model,
+      });
+    }
+
     const runOutcome = await runAgentTurnWithFallback({
       commandBody,
       followupRun,
@@ -470,6 +531,9 @@ export async function runReplyAgent(params: {
       if (!replyOperation.result) {
         replyOperation.fail("run_failed", new Error("reply operation exited with final payload"));
       }
+      emitTurnCompleted({
+        outcome: replyOperation.result?.kind === "aborted" ? "aborted" : "error",
+      });
       return finalizeWithFollowup(runOutcome.payload, queueKey, runFollowupTurn);
     }
 
@@ -581,6 +645,12 @@ export async function runReplyAgent(params: {
     // Otherwise, a late typing trigger (e.g. from a tool callback) can outlive the run and
     // keep the typing indicator stuck.
     if (payloadArray.length === 0) {
+      emitTurnCompleted({
+        provider: providerUsed,
+        model: modelUsed,
+        usage,
+        outcome: autoCompactionCount > 0 ? "compaction" : "success",
+      });
       return finalizeWithFollowup(undefined, queueKey, runFollowupTurn);
     }
 
@@ -612,6 +682,12 @@ export async function runReplyAgent(params: {
     didLogHeartbeatStrip = payloadResult.didLogHeartbeatStrip;
 
     if (replyPayloads.length === 0) {
+      emitTurnCompleted({
+        provider: providerUsed,
+        model: modelUsed,
+        usage,
+        outcome: autoCompactionCount > 0 ? "compaction" : "success",
+      });
       return finalizeWithFollowup(undefined, queueKey, runFollowupTurn);
     }
 
@@ -675,6 +751,13 @@ export async function runReplyAgent(params: {
         durationMs: Date.now() - runStartedAt,
       });
     }
+
+    emitTurnCompleted({
+      provider: providerUsed,
+      model: modelUsed,
+      usage,
+      outcome: autoCompactionCount > 0 ? "compaction" : "success",
+    });
 
     const responseUsageRaw =
       activeSessionEntry?.responseUsage ??
@@ -809,6 +892,29 @@ export async function runReplyAgent(params: {
         verboseNotices.push({ text: `🧹 Auto-compaction complete${suffix}.` });
       }
     }
+    // Pre-op branch freshness warning (only on new sessions to avoid overhead)
+    if (verboseEnabled && activeIsNewSession) {
+      try {
+        const { checkGitUpdateStatus } = await import("../../infra/update-check.js");
+        const gitStatus = await checkGitUpdateStatus({
+          root: followupRun.run.workspaceDir,
+          timeoutMs: 3000,
+          fetch: false,
+        });
+        const warnings: string[] = [];
+        if (gitStatus.dirty) {
+          warnings.push("dirty worktree");
+        }
+        if (gitStatus.behind && gitStatus.behind > 0) {
+          warnings.push(`${gitStatus.behind} commit(s) behind upstream`);
+        }
+        if (warnings.length > 0) {
+          verboseNotices.push({ text: `⚠️ Git: ${warnings.join(", ")}` });
+        }
+      } catch {
+        // Best-effort: skip if git check fails
+      }
+    }
     if (verboseNotices.length > 0) {
       finalPayloads = [...verboseNotices, ...finalPayloads];
     }
@@ -822,6 +928,15 @@ export async function runReplyAgent(params: {
       runFollowupTurn,
     );
   } catch (error) {
+    emitTurnCompleted({
+      outcome:
+        replyOperation.result?.kind === "aborted" ||
+        error instanceof GatewayDrainingError ||
+        error instanceof CommandLaneClearedError
+          ? "aborted"
+          : "error",
+      error: error instanceof Error ? error.message : String(error),
+    });
     if (
       replyOperation.result?.kind === "aborted" &&
       replyOperation.result.code === "aborted_for_restart"
