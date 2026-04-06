@@ -112,21 +112,48 @@ function stripLeakedReasoningPreamble(text: string): string {
     return text;
   }
 
-  const paragraphCandidates = text.split(/\n{2,}/).filter((part) => part.trim());
-  for (let i = 1; i < Math.min(paragraphCandidates.length, 5); i += 1) {
-    const prefix = paragraphCandidates.slice(0, i).join("\n\n");
-    const suffix = paragraphCandidates.slice(i).join("\n\n").trimStart();
+  const codeRegions = findCodeRegions(text);
+
+  // Paragraph-split pass
+  const paragraphBreakRe = /\n{2,}/g;
+  let paragraphMatch: RegExpExecArray | null;
+  let paragraphCount = 0;
+  while ((paragraphMatch = paragraphBreakRe.exec(text)) !== null && paragraphCount < 4) {
+    const splitIndex = paragraphMatch.index + paragraphMatch[0].length;
+    if (isInsideCode(splitIndex, codeRegions)) {
+      continue;
+    }
+
+    const prefix = text.slice(0, paragraphMatch.index).trim();
+    const suffix = text.slice(splitIndex).trimStart();
+    if (!prefix || !suffix) {
+      continue;
+    }
+
+    paragraphCount += 1;
     if (scoreSuspiciousPreamble(prefix) >= 3 && looksUserFacingStart(suffix)) {
       return suffix;
     }
   }
 
-  // Line-split pass uses the same threshold as the paragraph pass (≥3)
+  // Line-split pass uses the same threshold (≥3)
   // to avoid false positives on common conversational openers.
-  const lineCandidates = text.split("\n");
-  for (let i = 1; i < Math.min(lineCandidates.length, 7); i += 1) {
-    const prefix = lineCandidates.slice(0, i).join("\n");
-    const suffix = lineCandidates.slice(i).join("\n").trimStart();
+  const lineBreakRe = /\n/g;
+  let lineMatch: RegExpExecArray | null;
+  let lineCount = 0;
+  while ((lineMatch = lineBreakRe.exec(text)) !== null && lineCount < 6) {
+    const splitIndex = lineMatch.index + lineMatch[0].length;
+    if (isInsideCode(splitIndex, codeRegions)) {
+      continue;
+    }
+
+    const prefix = text.slice(0, lineMatch.index);
+    const suffix = text.slice(splitIndex).trimStart();
+    if (!prefix.trim() || !suffix) {
+      continue;
+    }
+
+    lineCount += 1;
     if (scoreSuspiciousPreamble(prefix) >= 3 && looksUserFacingStart(suffix)) {
       return suffix;
     }
@@ -141,20 +168,12 @@ function stripLeakedReasoningPreamble(text: string): string {
 // metadata blocks, system/instruction fragments, code debris, CSS leaks, etc.
 // ---------------------------------------------------------------------------
 
-/** Matches a Conversation-info / Sender / metadata JSON block that leaked into text. */
-const CONTAM_METADATA_BLOCK_RE =
-  /(?:^|\n)(?:Conversation info|Sender|System:|Inbound Context)[^]*?(?:```\s*\n)?/gi;
-
-/** Matches repeated `"key": "value"` JSON lines not inside code fences. */
-const CONTAM_JSON_LINES_RE = /(?:^|\n)\s*"[\w_]+"\s*:\s*"[^"]*"/g;
-
 /** Matches blocks that look like duplicated conversation metadata envelopes. */
 const CONTAM_ENVELOPE_RE =
   /\{\s*"(?:message_id|sender_id|schema)"[^}]*\}(?:\s*\{\s*"(?:message_id|sender_id|label|name|username)"[^}]*\})+/gs;
 
 /** Matches CSS/HTML-style debris (font-family declarations, color definitions, etc.). */
-const CONTAM_CSS_RE =
-  /(?:^|\n)\s*(?:[a-z-]+\s*:\s*[^;]+;\s*){3,}(?:\n|$)/gm;
+const CONTAM_CSS_RE = /(?:^|\n)\s*(?:[a-z-]+\s*:\s*[^;]+;\s*){3,}(?:\n|$)/gm;
 
 /** Matches empty backtick fence pairs with no content (```  ```).
  *  Does NOT match inline backtick spans with content (e.g. ```json```) */
@@ -163,17 +182,16 @@ const CONTAM_FENCE_RE = /```\s*```/g;
 /** Matches lines that are purely code-like debris (e.g. `.copyOf(randID));`).
  *  Only matches dot-prefix method chains — does not match closing braces
  *  or word.word() patterns to avoid stripping valid code examples. */
-const CONTAM_CODE_DEBRIS_RE =
-  /(?:^|\n)\s*\.\w+\([^)]*\)\)?;?/gm;
+const CONTAM_CODE_DEBRIS_RE = /(?:^|\n)\s*\.\w+\([^)]*\)\)?;?/gm;
 
 /** Matches copyright / powered-by / notification-settings footers that leaked. */
 const CONTAM_FOOTER_RE =
   /(?:^|\n)(?:Copyright ©|Powered by|Manage your notification settings).*$/gim;
 
-function isInsideAnyCodeRegion(start: number, end: number, text: string): boolean {
+function isInsideCodeAt(offset: number, length: number, text: string): boolean {
   const codeRegions = findCodeRegions(text);
   for (const region of codeRegions) {
-    if (start < region.end && end > region.start) {
+    if (offset < region.end && offset + length > region.start) {
       return true;
     }
   }
@@ -187,13 +205,17 @@ function stripStructuralContamination(text: string): string {
 
   // 1. Strip duplicated metadata JSON envelopes
   let result = text.replace(CONTAM_ENVELOPE_RE, (match, offset) => {
-    if (isInsideAnyCodeRegion(offset, offset + match.length, text)) return match;
+    if (isInsideCodeAt(offset, match.length, text)) {
+      return match;
+    }
     return "";
   });
 
   // 2. Strip CSS/HTML debris blocks
   result = result.replace(CONTAM_CSS_RE, (match, offset) => {
-    if (isInsideAnyCodeRegion(offset, offset + match.length, result)) return match;
+    if (isInsideCodeAt(offset, match.length, result)) {
+      return match;
+    }
     return "";
   });
 
@@ -202,7 +224,9 @@ function stripStructuralContamination(text: string): string {
 
   // 4. Strip leaked code debris lines
   result = result.replace(CONTAM_CODE_DEBRIS_RE, (match, offset) => {
-    if (isInsideAnyCodeRegion(offset, offset + match.length, result)) return match;
+    if (isInsideCodeAt(offset, match.length, result)) {
+      return match;
+    }
     return "";
   });
 
@@ -220,7 +244,7 @@ export function stripAssistantInternalScaffolding(text: string): string {
   const withoutMemories = stripRelevantMemoriesTags(withoutReasoning);
   const withoutPreamble = stripLeakedReasoningPreamble(withoutMemories);
   const withoutContamination = stripStructuralContamination(withoutPreamble);
-  return withoutContamination.trimStart();
+  return withoutContamination;
 }
 
 // Expose for testing
