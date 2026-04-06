@@ -968,6 +968,7 @@ function queueTaskSystemEvent(task: TaskRecord, text: string) {
     sessionKey: ownerKey,
     contextKey: `task:${task.taskId}`,
     deliveryContext: owner.requesterOrigin,
+    wakeRequested: true,
   });
   requestHeartbeatNow({
     reason: "background-task",
@@ -990,6 +991,7 @@ function queueBlockedTaskFollowup(task: TaskRecord) {
     sessionKey: ownerKey,
     contextKey: `task:${task.taskId}:blocked-followup`,
     deliveryContext: owner.requesterOrigin,
+    wakeRequested: true,
   });
   requestHeartbeatNow({
     reason: "background-task-blocked",
