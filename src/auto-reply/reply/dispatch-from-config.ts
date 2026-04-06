@@ -151,9 +151,7 @@ const resolveAcpDispatchSessionKey = (
     channel: binding.channel,
     accountId: binding.accountId,
     conversationId: binding.conversationId,
-    ...(binding.parentConversationId
-      ? { parentConversationId: binding.parentConversationId }
-      : {}),
+    ...(binding.parentConversationId ? { parentConversationId: binding.parentConversationId } : {}),
   });
   const boundSessionKey = boundRecord?.targetSessionKey?.trim();
   if (boundRecord && boundSessionKey) {
@@ -181,6 +179,7 @@ const resolveSessionStoreLookupByKey = (
   cfg: OpenClawConfig,
 ): {
   sessionKey?: string;
+  storePath?: string;
   entry?: SessionEntry;
 } => {
   const sessionKey = rawSessionKey?.trim();
@@ -340,8 +339,7 @@ export async function dispatchReplyFromConfig(params: {
     routeSessionEntry: sessionStoreEntry.entry,
   });
   const effectiveVerboseSessionKey = acpDispatchSession.sessionKey ?? routeSessionKey;
-  const effectiveVerboseSessionEntry =
-    acpDispatchSession.entry ?? sessionStoreEntry.entry;
+  const effectiveVerboseSessionEntry = acpDispatchSession.entry ?? sessionStoreEntry.entry;
   const sessionAgentId = resolveSessionAgentId({
     sessionKey: effectiveVerboseSessionKey,
     config: cfg,
@@ -768,7 +766,6 @@ export async function dispatchReplyFromConfig(params: {
         };
       }
     }
-
     const acpDispatch = await dispatchAcpRuntime.tryDispatchAcpReply({
       ctx,
       cfg,
