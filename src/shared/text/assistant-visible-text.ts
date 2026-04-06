@@ -168,9 +168,11 @@ function stripLeakedReasoningPreamble(text: string): string {
 // metadata blocks, system/instruction fragments, code debris, CSS leaks, etc.
 // ---------------------------------------------------------------------------
 
-/** Matches blocks that look like duplicated conversation metadata envelopes. */
+/** Matches blocks that look like duplicated conversation metadata envelopes.
+ *  Requires the first object to contain a `"schema"` key (the OpenClaw metadata marker)
+ *  to avoid stripping legitimate adjacent JSON records in documentation. */
 const CONTAM_ENVELOPE_RE =
-  /\{\s*"(?:message_id|sender_id|schema)"[^}]*\}(?:\s*\{\s*"(?:message_id|sender_id|label|name|username)"[^}]*\})+/gs;
+  /\{\s*"schema"[^}]*\}(?:\s*\{\s*"(?:message_id|sender_id|label|name|username)"[^}]*\})+/gs;
 
 /** Matches CSS/HTML-style debris (font-family declarations, color definitions, etc.). */
 const CONTAM_CSS_RE = /(?:^|\n)\s*(?:[a-z-]+\s*:\s*[^;]+;\s*){3,}(?:\n|$)/gm;
@@ -231,7 +233,12 @@ function stripStructuralContamination(text: string): string {
   });
 
   // 5. Strip leaked footer lines (copyright, powered-by, etc.)
-  result = result.replace(CONTAM_FOOTER_RE, "");
+  result = result.replace(CONTAM_FOOTER_RE, (match, offset) => {
+    if (isInsideCodeAt(offset, match.length, result)) {
+      return match;
+    }
+    return "";
+  });
 
   // 6. Collapse excessive blank lines left behind
   result = result.replace(/\n{3,}/g, "\n\n");
