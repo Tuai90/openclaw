@@ -107,6 +107,12 @@ function looksUserFacingStart(text: string): boolean {
   return true;
 }
 
+function hasFencedCode(text: string): boolean {
+  // If text contains any fence markers, don't use it as a discardable prefix
+  // — we'd be dropping fenced code blocks that are part of the actual reply.
+  return /^\s*```/m.test(text);
+}
+
 function stripLeakedReasoningPreamble(text: string): string {
   if (!text || !SUSPICIOUS_PREAMBLE_QUICK_RE.test(text)) {
     return text;
@@ -131,6 +137,7 @@ function stripLeakedReasoningPreamble(text: string): string {
     }
 
     paragraphCount += 1;
+    if (hasFencedCode(prefix)) continue;
     if (scoreSuspiciousPreamble(prefix) >= 3 && looksUserFacingStart(suffix)) {
       return suffix;
     }
@@ -154,6 +161,7 @@ function stripLeakedReasoningPreamble(text: string): string {
     }
 
     lineCount += 1;
+    if (hasFencedCode(prefix)) continue;
     if (scoreSuspiciousPreamble(prefix) >= 3 && looksUserFacingStart(suffix)) {
       return suffix;
     }
@@ -222,7 +230,10 @@ function stripStructuralContamination(text: string): string {
   });
 
   // 3. Strip empty/repeated fence markers
-  result = result.replace(CONTAM_FENCE_RE, "");
+  result = result.replace(CONTAM_FENCE_RE, (match, offset) => {
+    if (isInsideCodeAt(offset, match.length, result)) return match;
+    return "";
+  });
 
   // 4. Strip leaked code debris lines
   result = result.replace(CONTAM_CODE_DEBRIS_RE, (match, offset) => {
