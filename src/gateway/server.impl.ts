@@ -876,7 +876,7 @@ export async function startGatewayServer(
     deps,
     broadcast,
   });
-  let { cron, storePath: cronStorePath } = cronState;
+  let { cron, storePath: cronStorePath, runLogPrune: cronRunLogPrune } = cronState;
   deps.cron = cron;
 
   const { getRuntimeSnapshot, startChannels, startChannel, stopChannel, markChannelLoggedOut } =
@@ -1246,6 +1246,7 @@ export async function startGatewayServer(
       deps,
       cron,
       cronStorePath,
+      cronRunLogPrune,
       execApprovalManager,
       pluginApprovalManager,
       loadGatewayModelCatalog,
@@ -1456,6 +1457,13 @@ export async function startGatewayServer(
               cron = cronState.cron;
               cronStorePath = cronState.storePath;
               deps.cron = cron;
+              cronRunLogPrune = cronState.runLogPrune;
+              // Keep the request context in sync with hot-reloaded cron state.
+              // The gatewayRequestContext object is created once at startup and
+              // shared with request handlers, so it must be updated here.
+              gatewayRequestContext.cron = cron;
+              gatewayRequestContext.cronStorePath = cronStorePath;
+              gatewayRequestContext.cronRunLogPrune = cronRunLogPrune;
               channelHealthMonitor = nextState.channelHealthMonitor;
             },
             startChannel,
