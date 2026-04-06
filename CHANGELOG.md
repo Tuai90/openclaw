@@ -4,6 +4,10 @@ Docs: https://docs.openclaw.ai
 
 ## Unreleased
 
+### Changes
+
+- Memory/search: add GitHub Copilot embedding provider with dynamic model discovery, so users with Copilot subscriptions can use memory search without a separate API key (auto-selected at priority 15).
+
 ### Fixes
 
 - Providers/Anthropic: skip `service_tier` injection for OAuth-authenticated stream wrapper requests so Claude OAuth requests stop failing with HTTP 401. (#60356) thanks @openperf.
