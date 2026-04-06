@@ -17,6 +17,7 @@ const BUNDLED_WEB_SEARCH_PROVIDERS = [
   { pluginId: "exa", id: "exa", order: 65 },
   { pluginId: "tavily", id: "tavily", order: 70 },
   { pluginId: "duckduckgo", id: "duckduckgo", order: 100 },
+  { pluginId: "yep", id: "yep", order: 110 },
 ] as const;
 
 let createEmptyPluginRegistry: RegistryModule["createEmptyPluginRegistry"];
@@ -43,6 +44,7 @@ const EXPECTED_BUNDLED_RUNTIME_WEB_SEARCH_PROVIDER_KEYS = [
   "moonshot:kimi",
   "perplexity:perplexity",
   "tavily:tavily",
+  "yep:yep",
 ] as const;
 
 function buildMockedWebSearchProviders(params?: {
